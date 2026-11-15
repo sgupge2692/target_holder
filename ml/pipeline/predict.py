@@ -117,31 +117,58 @@ def assign_signals(
     up_prob: np.ndarray,
     threshold: float = CONFIDENCE_THRESHOLD,
     min_per_side: int = MIN_SIGNALS_PER_SIDE,
-) -> np.ndarray:
+    return_basis: bool = False,
+):
     """
     市場超過確率から UP / DOWN / NEUTRAL を決める。
 
     1. しきい値以上を UP、(1 - しきい値) 以下を DOWN
-    2. UP / DOWN が min_per_side 件に満たなければ、中立のうち確度の高い順に補う
-       （確率はそのまま表示されるので、「51%」を「確実」と見せることにはならない）
+    2. UP / DOWN が min_per_side 件に満たなければ、未割当の銘柄を
+       同じ日の中での相対順位で補う（UP は確率が高い順、DOWN は確率が低い順）。
+       校正後の確率は 50% 付近に寄り、全体が 0.5 未満に寄ると
+       「0.5 超」条件では UP が 1 件も立たないため、絶対値ではなく
+       同日内の順位で両面を保証する。
+       確率はそのまま表示されるので、「51%」を「確実」と見せることにはならない。
+    3. return_basis=True のときは (signal 配列, basis 配列) を返す。
+       basis は各銘柄のシグナルの決まり方: "threshold"（しきい値判定）/
+       "rank"（相対順位で補充）/ "neutral"。
+       predictions テーブルに対応する列が無いため DB には保存せず、
+       ログ表示とテストで使う。
     """
     p = np.asarray(up_prob, dtype=float)
+    n = len(p)
     sig = np.where(p >= threshold, "UP", np.where(p <= 1 - threshold, "DOWN", "NEUTRAL")).astype(object)
+    basis = np.where(sig == "NEUTRAL", "neutral", "threshold").astype(object)
 
-    if min_per_side > 0:
-        # UP に補うのは 50% 超、DOWN に補うのは 50% 未満のものだけ（逆向きの銘柄を混ぜない）
-        for side, order, ok in (
-            ("UP", np.argsort(-p, kind="stable"), p > 0.5),
-            ("DOWN", np.argsort(p, kind="stable"), p < 0.5),
-        ):
-            need = min_per_side - int((sig == side).sum())
-            for idx in order:
-                if need <= 0:
-                    break
-                if sig[idx] == "NEUTRAL" and ok[idx]:
-                    sig[idx] = side
-                    need -= 1
-    return sig.astype(str)
+    if min_per_side > 0 and n:
+        # UP / DOWN の補充は未割当（NEUTRAL）の銘柄だけが対象。しきい値で
+        # 既に立っている向きは変えない。
+        # 銘柄数が 2×min_per_side 未満のときは UP と DOWN が同じ銘柄を
+        # 取り合わないよう、UP の合計を順位の上半分（切り上げ）までに抑える。
+        up_target = min(min_per_side, (n + 1) // 2) if n < 2 * min_per_side else min_per_side
+
+        need_up = max(0, up_target - int((sig == "UP").sum()))
+        for idx in np.argsort(-p, kind="stable"):        # 確率が高い順
+            if need_up <= 0:
+                break
+            if sig[idx] == "NEUTRAL":
+                sig[idx] = "UP"
+                basis[idx] = "rank"
+                need_up -= 1
+
+        need_down = max(0, min_per_side - int((sig == "DOWN").sum()))
+        for idx in np.argsort(p, kind="stable"):         # 確率が低い順
+            if need_down <= 0:
+                break
+            if sig[idx] == "NEUTRAL":
+                sig[idx] = "DOWN"
+                basis[idx] = "rank"
+                need_down -= 1
+
+    out = sig.astype(str)
+    if return_basis:
+        return out, basis.astype(str)
+    return out
 
 
 def get_top_features(model, feature_values: dict, n: int = 5, feat_cols: list | None = None) -> list[dict]:
@@ -321,8 +348,14 @@ def main(output_summary: str | None = None, dry_run: bool = False):
     proba = np.column_stack([1 - up_prob, up_prob])
     latest_valid = latest.loc[valid_idx].copy()
     latest_valid["up_probability"] = up_prob
-    latest_valid["signal"] = assign_signals(latest_valid["up_probability"].to_numpy())
+    sig, basis = assign_signals(latest_valid["up_probability"].to_numpy(), return_basis=True)
+    latest_valid["signal"] = sig
     latest_valid["predicted_at"] = datetime.now()
+    rank_up = int(((latest_valid["signal"] == "UP") & (basis == "rank")).sum())
+    rank_down = int(((latest_valid["signal"] == "DOWN") & (basis == "rank")).sum())
+    if rank_up or rank_down:
+        print(f"相対順位で補充: UP {rank_up} 件 / DOWN {rank_down} 件"
+              f"（確度しきい値では足りなかった分。predictions には signal_basis 列が無いため保存しない）")
 
     # シグナルのみ対象
     signals = latest_valid[latest_valid["signal"] != "NEUTRAL"].copy()

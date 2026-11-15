@@ -326,3 +326,49 @@ def test_assign_signals_keeps_threshold_hits_and_never_overlaps():
 
     tiny = assign_signals(np.array([0.52, 0.48]), threshold=0.60, min_per_side=5)
     assert sorted(tiny) == ["DOWN", "UP"]                # 銘柄が少なくても 1 銘柄が両方に入らない
+
+
+def test_assign_signals_fills_up_even_when_all_below_half():
+    """確率が全員 0.5 未満でも相対順位で UP が立つ（旧実装は「0.5 超」条件のため UP=0 だった）"""
+    from pipeline.predict import assign_signals
+    p = np.array([0.42, 0.48, 0.44, 0.40, 0.46, 0.41, 0.45, 0.43, 0.47, 0.49,
+                  0.40, 0.42, 0.44, 0.46, 0.48, 0.41, 0.43, 0.45, 0.47, 0.49])
+    sig = assign_signals(p, threshold=0.60, min_per_side=10)
+    assert (sig == "UP").sum() == 10 and (sig == "DOWN").sum() == 10   # 0.5 をまたがなくても両面が保証される
+    assert set(p[sig == "UP"]) == set(np.sort(p)[-10:])               # UP は高い順・DOWN は低い順
+    assert set(p[sig == "DOWN"]) == set(np.sort(p)[:10])
+
+
+def test_assign_signals_marks_the_basis():
+    """しきい値判定 / 相対順位での補充 / NEUTRAL の区別が分かる印を返す"""
+    from pipeline.predict import assign_signals
+    p = np.array([0.9, 0.55, 0.45, 0.1])                 # threshold=0.60, min=2
+    sig, basis = assign_signals(p, threshold=0.60, min_per_side=2, return_basis=True)
+    assert list(sig) == ["UP", "UP", "DOWN", "DOWN"]
+    assert list(basis) == ["threshold", "rank", "rank", "threshold"]
+    # return_basis=False の戻り値は今までどおり signal 配列だけ（既存の呼び出し元を壊さない）
+    assert list(assign_signals(p, threshold=0.60, min_per_side=2)) == ["UP", "UP", "DOWN", "DOWN"]
+
+
+def test_assign_signals_small_round_splits_by_rank_without_overlap():
+    """銘柄数が 2×min_per_side 未満のときは順位の上半分を UP・下半分を DOWN にする（重複なし）"""
+    from pipeline.predict import assign_signals
+    sig = assign_signals(np.array([0.5, 0.5, 0.5]), threshold=0.60, min_per_side=2)
+    assert list(sig) == ["UP", "UP", "DOWN"]             # 上半分(切り上げ) UP / 下半分 DOWN
+    ups = {i for i, s in enumerate(sig) if s == "UP"}
+    downs = {i for i, s in enumerate(sig) if s == "DOWN"}
+    assert ups & downs == set()                          # 同じ銘柄が両方に入らない
+
+
+def test_assign_signals_never_flips_threshold_hits():
+    """しきい値で既に立っている UP / DOWN は補充で向きを変えない"""
+    from pipeline.predict import assign_signals
+    # 全員 DOWN のしきい値判定でも、UP を立てるために DOWN を奪ったりしない
+    sig = assign_signals(np.array([0.3, 0.2, 0.1]), threshold=0.60, min_per_side=2)
+    assert list(sig) == ["DOWN", "DOWN", "DOWN"]
+    # 全員 UP のしきい値判定でも、DOWN を立てるために UP を奪ったりしない
+    sig = assign_signals(np.array([0.9, 0.85, 0.7]), threshold=0.60, min_per_side=2)
+    assert list(sig) == ["UP", "UP", "UP"]
+    # しきい値 hit と補充が混ざる場合: しきい値分を数えたうえで残りを未割当から補う
+    sig = assign_signals(np.array([0.9, 0.55, 0.5, 0.45, 0.1]), threshold=0.60, min_per_side=2)
+    assert list(sig) == ["UP", "UP", "NEUTRAL", "DOWN", "DOWN"]
