@@ -1,0 +1,8 @@
+# 日次メール・X 投稿のスケジュール（JST 固定）。
+# ml/schedule.txt の日次パイプライン（17:35 / 21:00）が完了したあとに実行する。
+# 1日1回だけにしている: send_daily_signals.py には「送信済みかどうか」の記録が無く、
+# 2回実行すると同じ内容を2回送ってしまうため。pc を 21:15 までに起動しておくこと。
+#
+# 書式: HH:MM 曜日 コマンド   （曜日: 1=月 … 7=日。# で始まる行はコメント）
+21:15  1-5  python /scripts/send_daily_signals.py
+21:25  1-5  python /scripts/post_twitter.py
