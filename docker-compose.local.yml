@@ -1,0 +1,63 @@
+# 店内 PC（LAN・ドメイン無し・http）での常設運用用オーバーライド。
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.local.yml up -d
+#   （Makefile の make local-up と同じ）
+#
+# 本番オーバーライドからの差分:
+#   - nginx を https ではなく http（nginx.http.conf）にする。Let's Encrypt / certbot は使わない
+#   - frontend を本番ビルド（standalone）にする。ブラウザは同一オリジンの /api/ を使うため
+#     NEXT_PUBLIC_API_URL は空（相対パス）でビルドする
+#   - ml コンテナ: scripts/scheduler.py で日次パイプラインを自動実行（JST 固定）
+#   - backend コンテナ: 日次メール・X投稿を同じく scheduler.py で実行
+
+services:
+  backend:
+    # uvicorn と並行して scheduler.py を動かす（日次メール・X投稿）
+    command: >
+      sh -c "python /scripts/scheduler.py --file /scripts/schedule.backend.txt &
+             exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4"
+    environment:
+      PYTHONPATH: /app
+      # 当日のシグナルだけを配信する（前日のシグナルを「今日の分」として送らない）
+      SIGNAL_MAX_AGE_DAYS: "0"
+    # LAN には nginx 経由だけでよいので 8000 を開かない
+    ports: !override []
+
+  db:
+    # LAN に 5432 を出さない（psql は exec で入る）
+    ports: !override []
+
+  redis:
+    ports: !override []
+
+  frontend:
+    build:
+      dockerfile: Dockerfile
+      args:
+        # 相対パス（/api/...）を使わせる。NEXT_PUBLIC_* はビルド時に埋め込まれる
+        NEXT_PUBLIC_API_URL: ""
+        NEXT_PUBLIC_SITE_URL: "${NEXT_PUBLIC_SITE_URL:-http://localhost}"
+    command: ["node", "server.js"]
+    environment:
+      NEXT_PUBLIC_API_URL: ""
+    # 開発用の ./frontend:/app マウントを外さないと standalone ビルドの server.js が見えなくなる
+    volumes: !override []
+
+  ml:
+    # 日次パイプラインの自動実行（ml/schedule.txt）。J-Quants の当日データ公開後に実行。
+    command: ["python", "/scripts/scheduler.py", "--file", "/schedule/schedule.txt"]
+    volumes:
+      - ./scripts:/scripts:ro
+      - ./ml/schedule.txt:/schedule/schedule.txt:ro
+    environment:
+      NEWS_FEATURES: "${NEWS_FEATURES:-auto}"
+
+  nginx:
+    ports: !override
+      - "80:80"
+    volumes: !override
+      - ./nginx/nginx.http.conf:/etc/nginx/nginx.conf:ro
+
+  # certbot は使わない（http 運用）。起動して何もしないコンテナにしておく
+  certbot:
+    entrypoint: ["true"]

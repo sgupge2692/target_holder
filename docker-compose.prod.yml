@@ -5,11 +5,11 @@ services:
   db:
     restart: unless-stopped
     # 本番では外部ポートを閉じる（nginx 経由のみ）
-    ports: []
+    ports: !override []
 
   redis:
     restart: unless-stopped
-    ports: []
+    ports: !override []
     # 最大メモリ制限 + LRU 退避ポリシー
     command: >
       redis-server
@@ -30,7 +30,7 @@ services:
     volumes:
       - ml_models:/app/models:ro
       - ./scripts:/scripts:ro      # 日次メール・X投稿（daily_pipeline.yml が exec で実行）
-    ports: []
+    ports: !override []
     env_file:
       - .env
     environment:
@@ -55,8 +55,9 @@ services:
 
   frontend:
     restart: unless-stopped
-    volumes: []
-    ports: []
+    # 開発用ボリュームマウントを外す
+    volumes: !override []
+    ports: !override []
     env_file:
       - .env
     environment:
@@ -77,7 +78,7 @@ services:
     command: ["sleep", "infinity"]
     volumes:
       - ml_models:/app/models
-    ports: []
+    ports: !override []
     env_file:
       - .env
     environment:

@@ -60,7 +60,9 @@ DATABASE_URL = os.getenv("DATABASE_URL", "postgresql+asyncpg://stock:stock@local
 SITE_URL = os.getenv("NEXT_PUBLIC_SITE_URL", "https://kabumi.app")
 
 MAX_STOCKS_IN_TWEET = 3        # 無料プランの閲覧上限（backend/app/routers/signals.py の FREE_SIGNAL_LIMIT）に合わせる
-STALE_AFTER_DAYS = 4           # 最新シグナルがこれより古ければ投稿しない（連休明け等の古い情報を出さない）
+# 最新シグナルがこれより古ければ投稿しない（連休明け等の古い情報を出さない）。
+# 環境変数で上書き可。0 =「当日のシグナルのみ投稿する」（自宅・店内サーバーでの常設運用向け）
+STALE_AFTER_DAYS = int(os.getenv("SIGNAL_MAX_AGE_DAYS", "4"))
 ACCURACY_WINDOW_DAYS = 30
 MIN_ACCURACY_SAMPLES = 30      # 母数が少ない的中率は載せない（見せかけの精度を避ける）
 TWEET_LIMIT = 280              # X の上限（重み付き。日本語は 1 文字 = 2）

@@ -47,7 +47,9 @@ SEND_INTERVAL = float(os.getenv("EMAIL_SEND_INTERVAL", "0.1"))
 MAX_RETRIES = int(os.getenv("EMAIL_MAX_RETRIES", "3"))
 
 
-STALE_AFTER_DAYS = 4          # 最新シグナルがこれより古ければ配信しない（連休明け等に古い情報を送らない）
+# 最新シグナルがこれより古ければ配信しない（連休明け等に古い情報を送らない）。
+# 環境変数で上書き可。0 =「当日のシグナルのみ送る」（自宅・店内サーバーでの常設運用向け）
+STALE_AFTER_DAYS = int(os.getenv("SIGNAL_MAX_AGE_DAYS", "4"))
 ACCURACY_WINDOW_DAYS = 30
 MIN_ACCURACY_SAMPLES = 30     # 母数が少ない的中率は載せない
 
