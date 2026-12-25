@@ -1,5 +1,6 @@
 # ── かぶみ (Kabumi) Makefile ─────────────────────────────────────────────
-.PHONY: help dev prod-up prod-down prod-logs migrate test lint build domain-setup
+.PHONY: help dev prod-up prod-down prod-logs migrate test lint build domain-setup \
+	local-up local-down local-logs local-init
 
 help:  ## このヘルプを表示
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | \
@@ -30,6 +31,27 @@ prod-logs:  ## 本番ログをフォロー
 
 prod-restart:  ## バックエンドだけ再起動
 	docker compose -f docker-compose.yml -f docker-compose.prod.yml restart backend
+
+# ── 店内 PC / 自宅サーバーでの常設運用（http・ドメイン無し） ────────────────────
+LOCAL_COMPOSE = -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.local.yml
+
+local-up:  ## 常設運用環境を起動（LAN http・日次自動実行あり / docs/local_deployment.md 参照）
+	docker compose $(LOCAL_COMPOSE) up -d --build
+
+local-down:  ## 常設運用環境を停止
+	docker compose $(LOCAL_COMPOSE) down
+
+local-logs:  ## 常設運用環境のログをフォロー
+	docker compose $(LOCAL_COMPOSE) logs -f
+
+local-init:  ## 初回セットアップ: マイグレーション → 直近2年分の株価取得 → フル学習 → 予測
+	docker compose $(LOCAL_COMPOSE) exec backend alembic upgrade head
+	docker compose $(LOCAL_COMPOSE) exec ml python pipeline/fetch_data.py --days 500
+	docker compose $(LOCAL_COMPOSE) exec ml python pipeline/collect_news.py
+	docker compose $(LOCAL_COMPOSE) exec ml python pipeline/feature_engineering.py
+	docker compose $(LOCAL_COMPOSE) exec ml python pipeline/train.py --mode full
+	docker compose $(LOCAL_COMPOSE) exec ml python pipeline/predict.py
+	@echo "✅ 初期化完了。ブラウザで http://<このPCのIP>/ を開いてください"
 
 # ── DB マイグレーション ──────────────────────────────────────────────────────
 migrate:  ## Alembic マイグレーションを実行（本番）
