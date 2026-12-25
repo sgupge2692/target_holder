@@ -44,13 +44,22 @@ cp .env.example .env
 | `DB_USER` / `DB_PASSWORD` / `DB_NAME` | 好きな値（例: `stock` / 強いパスワード / `stockdb`） |
 | `JWT_SECRET` | `python -c "import secrets; print(secrets.token_hex(32))"` で生成 |
 | `OPENAI_API_KEY` | AI サマリー生成に必要 |
-| `JQUANTS_MAIL_ADDRESS` / `JQUANTS_PASSWORD` | J-Quants のアカウント（株価データ取得） |
+| `JQUANTS_API_KEY` | J-Quants の API キー（ダッシュボード「設定 » APIキー」で発行。株価データ取得） |
+| `JQUANTS_LAG_DAYS` | Free プランなら `84`（直近 12 週間は取れない）。有料プランなら `0` |
 | `FRONTEND_URL` | `http://<このPCのIP>`（メール内リンク等に使われる） |
 | `CORS_ORIGINS` | `http://<このPCのIP>` |
 | `NEXT_PUBLIC_SITE_URL` | `http://<このPCのIP>` |
 | `METRICS_TOKEN` | ランダム文字列（ENV=production だと未設定で起動エラーになる） |
 | `SMTP_*` または `SENDGRID_API_KEY` | 日次メールを送るなら必須 |
 | `STRIPE_*` | 課金機能を使わないなら空で OK（webhook に公開 URL が要るため店内では課金は動かさない） |
+
+### J-Quants の API キー発行（V2）
+
+1. https://application.jpx-jquants.com/ でアカウントを作成し、サインインする
+2. ダッシュボードの「設定 » APIキー」で APIキーを発行する
+3. `.env` の `JQUANTS_API_KEY` に貼る（前後の空白や改行は入れない）
+
+V1 のメールアドレス・パスワード認証（`token/auth_user` など）は廃止されている。Free プランでは「12 週前〜2 年 12 週前」のデータだけ取得できる（[データ格納期間](https://jpx-jquants.com/spec/data-spec)）。レート制限は Free が 5 回/分。
 
 `<このPCのIP>` は PC の固定 LAN IP（例: `192.168.1.50`）。ルーターで DHCP 固定割り当てにしておくと IP が変わらなくて安心。
 

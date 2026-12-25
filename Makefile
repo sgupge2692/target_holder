@@ -46,7 +46,7 @@ local-logs:  ## 常設運用環境のログをフォロー
 
 local-init:  ## 初回セットアップ: マイグレーション → 直近2年分の株価取得 → フル学習 → 予測
 	docker compose $(LOCAL_COMPOSE) exec backend alembic upgrade head
-	docker compose $(LOCAL_COMPOSE) exec ml python pipeline/fetch_data.py --days 730
+	docker compose $(LOCAL_COMPOSE) exec ml python pipeline/fetch_data.py --days 500
 	docker compose $(LOCAL_COMPOSE) exec ml python pipeline/collect_news.py
 	docker compose $(LOCAL_COMPOSE) exec ml python pipeline/feature_engineering.py
 	docker compose $(LOCAL_COMPOSE) exec ml python pipeline/train.py --mode full
